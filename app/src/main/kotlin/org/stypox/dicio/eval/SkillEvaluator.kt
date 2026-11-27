@@ -1,5 +1,6 @@
 package org.stypox.dicio.eval
 
+import org.stypox.dicio.io.wake.WakeAudioFocus
 import android.util.Log
 import dagger.Module
 import dagger.Provides
@@ -56,6 +57,10 @@ class SkillEvaluatorImpl(
     // must be kept up to date even when the activity is recreated, for this reason it is `var`
     override var permissionRequester: suspend (List<Permission>) -> Boolean = { false }
 
+    // whether the last evaluated skill asked for a follow-up answer
+    @Volatile
+    private var microphoneReopened = false
+
     override fun processInputEvent(event: InputEvent) {
         scope.launch {
             suspendProcessInputEvent(event)
@@ -66,6 +71,7 @@ class SkillEvaluatorImpl(
         when (event) {
             is InputEvent.Error -> {
                 addErrorInteractionFromPending(event.throwable)
+                WakeAudioFocus.release() // let media paused by the wake word resume
             }
             is InputEvent.Final -> {
                 _state.value = _state.value.copy(
@@ -75,10 +81,17 @@ class SkillEvaluatorImpl(
                         skillBeingEvaluated = null,
                     )
                 )
+                microphoneReopened = false
                 evaluateMatchingSkill(event.utterances.map { it.first })
+                if (!microphoneReopened) {
+                    // the interaction is over: let media paused by the wake word resume once the
+                    // reply has been spoken (a follow-up question keeps it paused)
+                    WakeAudioFocus.releaseAfterSpeaking(skillContext.speechOutputDevice)
+                }
             }
             InputEvent.None -> {
                 _state.value = _state.value.copy(pendingQuestion = null)
+                WakeAudioFocus.release() // nothing was said after the wake word
             }
             is InputEvent.Partial -> {
                 _state.value = _state.value.copy(
@@ -168,6 +181,7 @@ class SkillEvaluatorImpl(
             }
 
             if (interactionPlan.reopenMicrophone) {
+                microphoneReopened = true
                 skillContext.speechOutputDevice.runWhenFinishedSpeaking {
                     sttInputDevice.tryLoad(this::processInputEvent)
                 }

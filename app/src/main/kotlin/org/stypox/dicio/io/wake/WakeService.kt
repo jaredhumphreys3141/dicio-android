@@ -13,6 +13,9 @@ import android.content.pm.PackageManager.PERMISSION_GRANTED
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -93,6 +96,17 @@ class WakeService : Service() {
         if (intent?.action == ACTION_STOP_WAKE_SERVICE) {
             listening.set(false)
             return START_NOT_STICKY
+        }
+
+        if (intent?.action == ACTION_TOGGLE_ECHO_CANCELLATION) {
+            WakeMicSettings.setEchoCancellation(
+                this, !WakeMicSettings.isEchoCancellation(this))
+            if (listening.get()) {
+                updateForegroundNotification()
+            } else {
+                stopSelf() // the toggle was pressed on a stale notification, nothing to do
+            }
+            return START_STICKY
         }
 
         if (intent?.action == ACTION_TOGGLE_MEDIA_GATE) {
@@ -243,18 +257,64 @@ class WakeService : Service() {
                     PendingIntent.FLAG_IMMUTABLE,
                 ),
             ))
+            .addAction(NotificationCompat.Action(
+                R.drawable.ic_hearing_white,
+                getString(
+                    if (WakeMicSettings.isEchoCancellation(this))
+                        R.string.wake_service_action_echo_off
+                    else R.string.wake_service_action_echo_on
+                ),
+                PendingIntent.getService(
+                    this,
+                    3,
+                    Intent(this, WakeService::class.java)
+                        .apply { action = ACTION_TOGGLE_ECHO_CANCELLATION },
+                    PendingIntent.FLAG_IMMUTABLE,
+                ),
+            ))
             .build()
     }
 
-    private fun listenForWakeWord() {
-        @SuppressLint("MissingPermission")
-        val ar = AudioRecord(
-            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+    /** An [AudioRecord] together with the audio effects attached to it. */
+    private class Mic(val record: AudioRecord, val effects: List<AudioEffect>) {
+        fun release() {
+            effects.forEach { it.release() }
+            record.release()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun createMic(echoCancellation: Boolean): Mic {
+        val record = AudioRecord(
+            // VOICE_COMMUNICATION is the source on which Android applies echo cancellation, i.e.
+            // removes what the phone itself is playing (as during phone calls)
+            if (echoCancellation) MediaRecorder.AudioSource.VOICE_COMMUNICATION
+            else MediaRecorder.AudioSource.VOICE_RECOGNITION,
             16000,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
             6400,
         )
+
+        val effects = mutableListOf<AudioEffect>()
+        if (echoCancellation) {
+            if (AcousticEchoCanceler.isAvailable()) {
+                AcousticEchoCanceler.create(record.audioSessionId)
+                    ?.also { it.enabled = true; effects.add(it) }
+            }
+            if (NoiseSuppressor.isAvailable()) {
+                NoiseSuppressor.create(record.audioSessionId)
+                    ?.also { it.enabled = true; effects.add(it) }
+            }
+        }
+        Log.d(TAG, "Microphone created, echoCancellation=$echoCancellation, " +
+            "effects=${effects.map { it.javaClass.simpleName }}")
+        return Mic(record, effects)
+    }
+
+    private fun listenForWakeWord() {
+        var echoCancellation = WakeMicSettings.isEchoCancellation(this)
+        var mic = createMic(echoCancellation)
 
         var audio = ShortArray(0)
         var nextWakeWordAllowed = Instant.MIN
@@ -272,7 +332,7 @@ class WakeService : Service() {
                 if (!MediaWakeGate.shouldListen(this)) {
                     // release the microphone until YouTube / YouTube Music plays again
                     if (recording) {
-                        ar.stop()
+                        mic.record.stop()
                         recording = false
                     }
                     if (!paused.getAndSet(true)) {
@@ -284,8 +344,19 @@ class WakeService : Service() {
                     continue
                 }
 
+                // the echo cancellation setting was toggled from the notification
+                if (echoCancellation != WakeMicSettings.isEchoCancellation(this)) {
+                    if (recording) {
+                        mic.record.stop()
+                        recording = false
+                    }
+                    mic.release()
+                    echoCancellation = !echoCancellation
+                    mic = createMic(echoCancellation)
+                }
+
                 if (!recording) {
-                    ar.startRecording()
+                    mic.record.startRecording()
                     recording = true
                 }
                 if (paused.getAndSet(false)) {
@@ -297,7 +368,7 @@ class WakeService : Service() {
                     audio = ShortArray(wakeDevice.frameSize())
                 }
 
-                ar.read(audio, 0, audio.size)
+                mic.record.read(audio, 0, audio.size)
 
                 val wakeWordDetected = wakeDevice.processFrame(audio)
                 if (wakeWordDetected && Instant.now() > nextWakeWordAllowed) {
@@ -309,14 +380,17 @@ class WakeService : Service() {
             }
         } finally {
             if (recording) {
-                ar.stop()
+                mic.record.stop()
             }
-            ar.release()
+            mic.release()
         }
     }
 
     private fun onWakeWordDetected() {
         Log.d(TAG, "Wake word detected")
+
+        // pause music/videos while the command is said and answered
+        WakeAudioFocus.pauseMedia(this)
 
         val intent = Intent(this, MainActivity::class.java)
         intent.setAction(ACTION_WAKE_WORD)
@@ -460,6 +534,8 @@ class WakeService : Service() {
         private const val WAKE_WORD_BACKOFF_MILLIS = 4000L
         private const val ACTION_STOP_WAKE_SERVICE =
             "org.stypox.dicio.io.wake.WakeService.ACTION_STOP"
+        private const val ACTION_TOGGLE_ECHO_CANCELLATION =
+            "org.stypox.dicio.io.wake.WakeService.ACTION_TOGGLE_ECHO_CANCELLATION"
         private const val ACTION_TOGGLE_MEDIA_GATE =
             "org.stypox.dicio.io.wake.WakeService.ACTION_TOGGLE_MEDIA_GATE"
         private const val PAUSED_POLL_MILLIS = 250L

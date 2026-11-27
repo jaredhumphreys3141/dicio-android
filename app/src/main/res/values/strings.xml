@@ -179,6 +179,8 @@
     <string name="wake_service_mode_needs_access">Listening always: tap to give Dicio notification access so it can listen only while YouTube plays</string>
     <string name="wake_service_action_always">Always listen</string>
     <string name="wake_service_action_only_media">Only during YouTube</string>
+    <string name="wake_service_action_echo_off">Echo cancel off</string>
+    <string name="wake_service_action_echo_on">Echo cancel on</string>
     <string name="skill_name_rate">Like or dislike song</string>
     <string name="skill_sentence_example_rate">Dislike this song</string>
     <string name="skill_rate_liked">Liked</string>
