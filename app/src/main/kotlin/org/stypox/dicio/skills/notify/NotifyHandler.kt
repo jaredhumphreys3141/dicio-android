@@ -1,5 +1,7 @@
 package org.stypox.dicio.skills.notify
 
+import android.content.ComponentName
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.util.Log
 import org.stypox.dicio.io.wake.MediaWakeGate
@@ -29,6 +31,11 @@ open class NotifyHandler: NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         MediaWakeGate.detach()
+        // The system can unbind the listener without the user revoking access (e.g. under memory
+        // pressure); ask to be bound again so the wake word doesn't stay paused until a reboot.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            requestRebind(ComponentName(this, NotifyHandler::class.java))
+        }
     }
 
     fun getActiveNotificationsList(): List<Notification> {
@@ -39,7 +46,6 @@ open class NotifyHandler: NotificationListenerService() {
             if (title.isNullOrBlank() && message.isNullOrBlank()) {
                 return@mapNotNull null // skip empty notifications (like from android_system)
             }
-            Log.e(TAG, notification.notification.extras.toString())
 
             val appName = try {
                 val appInfo = packageManager.getApplicationInfo(notification.packageName, 0)

@@ -34,13 +34,10 @@ class YoutubeSkill(correspondingSkillInfo: SkillInfo, data: StandardRecognizerDa
 
         return when (inputData) {
             is Youtube.NextVideo -> {
-                val supportedActions = youtube.playbackState?.actions ?: 0L
-                if (supportedActions and PlaybackState.ACTION_SKIP_TO_NEXT == 0L) {
-                    YoutubeOutput.NoNext
-                } else {
-                    youtube.transportControls.skipToNext()
-                    YoutubeOutput.Next
-                }
+                // Always try: YouTube doesn't reliably advertise ACTION_SKIP_TO_NEXT even when
+                // skipping works, and the call is simply ignored when there is no next video.
+                youtube.transportControls.skipToNext()
+                YoutubeOutput.Next
             }
         }
     }
@@ -55,11 +52,6 @@ sealed interface YoutubeOutput : HeadlineSpeechSkillOutput {
     data object Next : YoutubeOutput {
         override fun getSpeechOutput(ctx: SkillContext): String =
             ctx.getString(R.string.skill_youtube_next)
-    }
-
-    data object NoNext : YoutubeOutput {
-        override fun getSpeechOutput(ctx: SkillContext): String =
-            ctx.getString(R.string.skill_youtube_no_next)
     }
 
     data object NotRunning : YoutubeOutput {

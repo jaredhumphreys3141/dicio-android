@@ -194,7 +194,6 @@
     <string name="skill_sentence_example_youtube">Next video on YouTube</string>
     <string name="skill_youtube_next">Next video…</string>
     <string name="skill_youtube_not_running">YouTube isn\'t playing anything</string>
-    <string name="skill_youtube_no_next">YouTube has no next video right now</string>
     <string name="skill_media_session_none">Nothing is playing right now</string>
     <string name="skill_media_session_no_permission">Dicio needs notification access to control media apps</string>
     <string name="skill_calculator_could_not_calculate">I could not calculate your request</string>

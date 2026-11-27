@@ -2,10 +2,16 @@ package org.stypox.dicio
 
 import android.Manifest
 import android.app.Application
+import android.content.Intent
 import android.os.Build
+import android.util.Log
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import dagger.hilt.android.HiltAndroidApp
+import org.stypox.dicio.io.input.stt_popup.SttPopupActivity
 import org.stypox.dicio.util.checkPermissions
 
 // IMPORTANT NOTE: beware of this nasty bug related to allowBackup=true
@@ -18,6 +24,28 @@ class App : Application() {
             checkPermissions(this, Manifest.permission.POST_NOTIFICATIONS)
         ) {
             initNotificationChannels()
+        }
+        initShortcuts()
+    }
+
+    /**
+     * Registered at runtime instead of in res/xml/shortcuts.xml, because a static shortcut must
+     * hardcode the target package, which breaks in builds with an applicationIdSuffix (e.g. the
+     * debug builds named after the git branch).
+     */
+    private fun initShortcuts() {
+        try {
+            val sttPopup = ShortcutInfoCompat.Builder(this, "stt_popup")
+                .setShortLabel(getString(R.string.stt_popup))
+                .setLongLabel(getString(R.string.stt_popup))
+                .setIcon(IconCompat.createWithResource(this, R.mipmap.ic_stt_popup))
+                .setIntent(
+                    Intent(this, SttPopupActivity::class.java).setAction(Intent.ACTION_VIEW)
+                )
+                .build()
+            ShortcutManagerCompat.setDynamicShortcuts(this, listOf(sttPopup))
+        } catch (e: Exception) {
+            Log.w("App", "Could not register shortcuts", e)
         }
     }
 
